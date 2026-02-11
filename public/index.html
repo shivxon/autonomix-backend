@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>InsightBoard Dependency Engine</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f5f2ee;
+        --card: #ffffff;
+        --text: #1f2937;
+        --muted: #6b7280;
+        --accent: #f97316;
+        --accent-dark: #ea580c;
+      }
+      * {
+        box-sizing: border-box;
+        font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+      }
+      body {
+        margin: 0;
+        background: linear-gradient(135deg, #fef3c7, #f5f2ee 40%, #e0f2fe 100%);
+        color: var(--text);
+        min-height: 100vh;
+        padding: 32px;
+      }
+      .container {
+        max-width: 900px;
+        margin: 0 auto;
+        background: var(--card);
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 20px 40px rgba(15, 23, 42, 0.12);
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 28px;
+      }
+      p {
+        margin: 0 0 16px;
+        color: var(--muted);
+      }
+      textarea {
+        width: 100%;
+        min-height: 220px;
+        padding: 14px;
+        border-radius: 12px;
+        border: 1px solid #e5e7eb;
+        background: #fffaf5;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      .actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 16px;
+        flex-wrap: wrap;
+      }
+      button {
+        padding: 12px 18px;
+        border-radius: 999px;
+        border: none;
+        cursor: pointer;
+        font-weight: 600;
+        background: var(--accent);
+        color: white;
+        transition: transform 0.2s ease, background 0.2s ease;
+      }
+      button.secondary {
+        background: #111827;
+      }
+      button:hover {
+        transform: translateY(-1px);
+        background: var(--accent-dark);
+      }
+      #status {
+        margin-top: 16px;
+        font-weight: 600;
+      }
+      pre {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 16px;
+        border-radius: 12px;
+        overflow: auto;
+        margin-top: 16px;
+        font-size: 13px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <h1>InsightBoard Dependency Engine</h1>
+      <p>Paste a meeting transcript and generate a dependency graph.</p>
+      <textarea id="transcript" placeholder="Paste transcript here..."></textarea>
+      <div class="actions">
+        <button id="syncBtn">Generate (sync)</button>
+        <button id="asyncBtn" class="secondary">Generate (async)</button>
+      </div>
+      <div id="status"></div>
+      <pre id="output"></pre>
+    </div>
+
+    <script>
+      const transcriptEl = document.getElementById("transcript");
+      const statusEl = document.getElementById("status");
+      const outputEl = document.getElementById("output");
+
+      const show = (data) => {
+        outputEl.textContent = JSON.stringify(data, null, 2);
+      };
+
+      const setStatus = (text) => {
+        statusEl.textContent = text;
+      };
+
+      document.getElementById("syncBtn").addEventListener("click", async () => {
+        setStatus("Submitting transcript...");
+        const response = await fetch("/api/graphs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: transcriptEl.value }),
+        });
+        const data = await response.json();
+        show(data);
+        setStatus(response.ok ? "Completed" : "Error");
+      });
+
+      document.getElementById("asyncBtn").addEventListener("click", async () => {
+        setStatus("Queueing job...");
+        const response = await fetch("/api/jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transcript: transcriptEl.value }),
+        });
+        const data = await response.json();
+        show(data);
+
+        if (!response.ok) {
+          setStatus("Error");
+          return;
+        }
+
+        setStatus(`Queued job ${data.jobId}. Polling...`);
+        const poll = setInterval(async () => {
+          const pollRes = await fetch(`/api/jobs/${data.jobId}`);
+          const pollData = await pollRes.json();
+          show(pollData);
+          setStatus(`Status: ${pollData.status}`);
+          if (pollData.status === "completed" || pollData.status === "error") {
+            clearInterval(poll);
+          }
+        }, 2000);
+      });
+    </script>
+  </body>
+</html>
