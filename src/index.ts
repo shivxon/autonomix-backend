@@ -30,6 +30,15 @@ const dbReady = initDb().catch((error) => {
   throw error;
 });
 
+const logStep = (message: string, meta?: Record<string, unknown>) => {
+  const stamp = new Date().toISOString();
+  if (meta) {
+    console.log(`[${stamp}] ${message}`, meta);
+  } else {
+    console.log(`[${stamp}] ${message}`);
+  }
+};
+
 function hashTranscript(transcript: string): string {
   return crypto.createHash("sha256").update(transcript).digest("hex");
 }
@@ -50,12 +59,17 @@ async function processJob(jobId: string) {
   const job = await getJob(jobId);
   if (!job) return;
 
+  logStep("ASYNC process started", { jobId });
   await setJobStatus(jobId, "processing");
 
   try {
+    logStep("ASYNC LLM generation started", { jobId });
     const { tasks, raw } = await generateTasks(job.transcript);
+    logStep("ASYNC LLM generation completed", { jobId, tasks: tasks.length });
     const { tasks: sanitized, removedCount } = sanitizeDependencies(tasks);
+    logStep("ASYNC dependencies sanitized", { jobId, removedCount });
     const graph = buildGraph(sanitized, removedCount);
+    logStep("ASYNC graph built", { jobId, tasks: graph.tasks.length });
 
     await setJobResult({
       id: jobId,
@@ -63,8 +77,10 @@ async function processJob(jobId: string) {
       resultJson: JSON.stringify(graph),
       rawLlmJson: JSON.stringify(raw ?? null),
     });
+    logStep("ASYNC job completed", { jobId });
   } catch (error) {
     await setJobError(jobId, "error", String(error));
+    logStep("ASYNC job failed", { jobId, error: String(error) });
   }
 }
 
@@ -72,46 +88,19 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 
-app.post("/api/graphs", async (req, res) => {
-  let jobId: string | null = null;
-  try {
-    await dbReady;
-    const transcript = assertTranscript(req.body?.transcript);
-    const transcriptHash = hashTranscript(transcript);
-    jobId = crypto.randomUUID();
-
-    await createJob({ id: jobId, transcript, transcriptHash, status: "processing" });
-
-    const { tasks, raw } = await generateTasks(transcript);
-    const { tasks: sanitized, removedCount } = sanitizeDependencies(tasks);
-    const graph = buildGraph(sanitized, removedCount);
-
-    await setJobResult({
-      id: jobId,
-      status: "completed",
-      resultJson: JSON.stringify(graph),
-      rawLlmJson: JSON.stringify(raw ?? null),
-    });
-
-    res.json({ jobId, status: "completed", graph });
-  } catch (error) {
-    if (jobId) {
-      await setJobError(jobId, "error", String(error));
-    }
-    res.status(400).json({ error: String(error) });
-  }
-});
-
 app.post("/api/jobs", async (req, res) => {
   try {
     await dbReady;
+    logStep("ASYNC submit received");
     const transcript = assertTranscript(req.body?.transcript);
+    logStep("ASYNC transcript validated", { length: transcript.length });
     const transcriptHash = hashTranscript(transcript);
     const idempotencyMode = process.env.IDEMPOTENCY_MODE ?? "dedupe";
 
     if (idempotencyMode === "dedupe") {
       const existing = await findLatestJobByHash(transcriptHash);
       if (existing && ["queued", "processing", "completed"].includes(existing.status)) {
+        logStep("ASYNC dedupe hit", { jobId: existing.id, status: existing.status });
         const payload: Record<string, unknown> = {
           jobId: existing.id,
           status: existing.status,
@@ -126,9 +115,11 @@ app.post("/api/jobs", async (req, res) => {
     const jobId = crypto.randomUUID();
     await createJob({ id: jobId, transcript, transcriptHash, status: "queued" });
     enqueue(jobId);
+    logStep("ASYNC job queued", { jobId });
 
     res.json({ jobId, status: "queued" });
   } catch (error) {
+    logStep("ASYNC submit failed", { error: String(error) });
     res.status(400).json({ error: String(error) });
   }
 });

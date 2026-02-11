@@ -3,8 +3,10 @@
 Backend-first implementation for the InsightBoard take-home. Focuses on data integrity: strict schema enforcement, dependency sanitization, cycle detection, and persistence.
 
 ## Submission Links
-- Live App: <ADD_LIVE_URL_HERE>
-- GitHub Repo: <ADD_GITHUB_URL_HERE>
+- Live App (Frontend): https://autonomix-frontend.onrender.com/
+- Backend API: https://autonomix-backend.onrender.com
+- GitHub Repo (Frontend): https://github.com/shivxon/autonomix-frontend
+- GitHub Repo (Backend): https://github.com/shivxon/autonomix-backend
 
 ## Level Completed
 - Level 1 (Required)
@@ -73,19 +75,6 @@ DATABASE_URL=postgres://postgres:postgres@localhost:5432/insightboard
 
 ## API Endpoints
 
-### `POST /api/graphs` (Sync)
-Generates tasks immediately.
-
-Request body:
-```json
-{ "transcript": "..." }
-```
-
-Response:
-```json
-{ "jobId": "...", "status": "completed", "graph": { ... } }
-```
-
 ### `POST /api/jobs` (Async)
 Queues a job and returns `jobId`.
 
@@ -117,7 +106,7 @@ All submissions (transcript + generated graph + raw LLM JSON) are stored in Post
 ```text
 User / Frontend
       |
-      |  POST /api/graphs (sync) OR POST /api/jobs (async)
+      |  POST /api/jobs (async)
       v
 Backend (index.ts)
       |
@@ -130,7 +119,6 @@ Backend (index.ts)
       +--> Store transcript + result in Postgres (db.ts)
       |
       +--> Response:
-           - sync: graph immediately
            - async: jobId, then poll GET /api/jobs/:id
 ```
 
@@ -144,7 +132,6 @@ The system converts a raw meeting transcript into a dependency graph of tasks wi
 3. **Detect cycles** (`graph.ts`). Tasks involved in circular dependencies are marked `Blocked/Error`.
 4. **Persist** the transcript + graph in Postgres (`db.ts`).
 5. **Return results** via API:
-   - `POST /api/graphs`: synchronous, returns graph immediately.
    - `POST /api/jobs` + `GET /api/jobs/:id`: async job + polling.
 
 ### Why this works
@@ -159,7 +146,7 @@ Identical transcripts hash to the same value. With `IDEMPOTENCY_MODE=dedupe`, th
 ## Example Curl
 
 ```bash
-curl -X POST http://localhost:3000/api/graphs \
+curl -X POST http://localhost:3000/api/jobs \
   -H "Content-Type: application/json" \
   -d '{"transcript": "Meeting transcript here..."}'
 ```

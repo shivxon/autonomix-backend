@@ -95,8 +95,7 @@
       <p>Paste a meeting transcript and generate a dependency graph.</p>
       <textarea id="transcript" placeholder="Paste transcript here..."></textarea>
       <div class="actions">
-        <button id="syncBtn">Generate (sync)</button>
-        <button id="asyncBtn" class="secondary">Generate (async)</button>
+        <button id="asyncBtn">Generate</button>
       </div>
       <div id="status"></div>
       <pre id="output"></pre>
@@ -114,18 +113,6 @@
       const setStatus = (text) => {
         statusEl.textContent = text;
       };
-
-      document.getElementById("syncBtn").addEventListener("click", async () => {
-        setStatus("Submitting transcript...");
-        const response = await fetch("/api/graphs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transcript: transcriptEl.value }),
-        });
-        const data = await response.json();
-        show(data);
-        setStatus(response.ok ? "Completed" : "Error");
-      });
 
       document.getElementById("asyncBtn").addEventListener("click", async () => {
         setStatus("Queueing job...");
