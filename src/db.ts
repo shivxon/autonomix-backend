@@ -1,5 +1,14 @@
 import { Pool } from "pg";
 
+const logDb = (message: string, meta?: Record<string, unknown>) => {
+  const stamp = new Date().toISOString();
+  if (meta) {
+    console.log(`[${stamp}] DB ${message}`, meta);
+  } else {
+    console.log(`[${stamp}] DB ${message}`);
+  }
+};
+
 export interface JobRow {
   id: string;
   transcript: string;
@@ -64,6 +73,7 @@ export function initDb(): Promise<void> {
         throw new Error("DATABASE_URL (or PGHOST/PGUSER/PGDATABASE) is required for Postgres.");
       }
 
+      logDb("initializing schema");
       await pool.query(`
         CREATE TABLE IF NOT EXISTS jobs (
           id TEXT PRIMARY KEY,
@@ -78,6 +88,7 @@ export function initDb(): Promise<void> {
         );
       `);
       await pool.query("CREATE INDEX IF NOT EXISTS idx_jobs_hash ON jobs(transcript_hash);");
+      logDb("schema ready");
     })();
   }
   return initPromise;
@@ -90,6 +101,7 @@ export async function createJob(params: {
   status: string;
 }): Promise<void> {
   await initDb();
+  logDb("createJob", { id: params.id, status: params.status });
   await pool.query(
     `
       INSERT INTO jobs (id, transcript, transcript_hash, status, result_json, raw_llm_json, error)
@@ -101,12 +113,14 @@ export async function createJob(params: {
 
 export async function getJob(id: string): Promise<JobRow | undefined> {
   await initDb();
+  logDb("getJob", { id });
   const result = await pool.query<JobRow>("SELECT * FROM jobs WHERE id = $1", [id]);
   return result.rows[0];
 }
 
 export async function findLatestJobByHash(hash: string): Promise<JobRow | undefined> {
   await initDb();
+  logDb("findLatestJobByHash", { hash });
   const result = await pool.query<JobRow>(
     "SELECT * FROM jobs WHERE transcript_hash = $1 ORDER BY created_at DESC LIMIT 1",
     [hash]
@@ -116,6 +130,7 @@ export async function findLatestJobByHash(hash: string): Promise<JobRow | undefi
 
 export async function setJobStatus(id: string, status: string): Promise<void> {
   await initDb();
+  logDb("setJobStatus", { id, status });
   await pool.query("UPDATE jobs SET status = $1, updated_at = NOW() WHERE id = $2", [status, id]);
 }
 
@@ -126,6 +141,7 @@ export async function setJobResult(params: {
   rawLlmJson: string;
 }): Promise<void> {
   await initDb();
+  logDb("setJobResult", { id: params.id, status: params.status });
   await pool.query(
     "UPDATE jobs SET status = $1, result_json = $2, raw_llm_json = $3, error = NULL, updated_at = NOW() WHERE id = $4",
     [params.status, params.resultJson, params.rawLlmJson, params.id]
@@ -134,6 +150,7 @@ export async function setJobResult(params: {
 
 export async function setJobError(id: string, status: string, message: string): Promise<void> {
   await initDb();
+  logDb("setJobError", { id, status });
   await pool.query("UPDATE jobs SET status = $1, error = $2, updated_at = NOW() WHERE id = $3", [
     status,
     message,

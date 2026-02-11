@@ -68,6 +68,7 @@ function detectPriority(text: string): Priority {
 }
 
 function generateMockTasks(transcript: string): Task[] {
+  console.log("[LLM] Using mock task generator");
   const lines = transcript
     .split(/\n|[.!?]/)
     .map((line) => line.replace(/^\*\*.*?\*\*:?\s*/g, "").trim())
@@ -79,18 +80,50 @@ function generateMockTasks(transcript: string): Task[] {
 
   const selected = (candidates.length >= 3 ? candidates : lines).slice(0, 8);
 
-  return selected.map((line, index) => ({
+  const tasks: Task[] = selected.map((line, index) => ({
     id: `T${index + 1}`,
     description: line.slice(0, 160),
     priority: detectPriority(line),
     dependencies: [],
   }));
+
+  const normalizeName = (value: string) => value.trim().toLowerCase();
+  const idByName = new Map<string, string>();
+  const depPairs: Array<{ subjectId: string; depName: string }> = [];
+
+  selected.forEach((line, index) => {
+    const subjectMatch = line.match(/^(task\s+[a-z0-9_-]+)/i);
+    if (subjectMatch) {
+      idByName.set(normalizeName(subjectMatch[1]), `T${index + 1}`);
+    }
+
+    const dependsMatch = line.match(/depends on\s+(task\s+[a-z0-9_-]+)/i);
+    if (subjectMatch && dependsMatch) {
+      depPairs.push({
+        subjectId: `T${index + 1}`,
+        depName: normalizeName(dependsMatch[1]),
+      });
+    }
+  });
+
+  for (const pair of depPairs) {
+    const depId = idByName.get(pair.depName);
+    if (!depId || depId === pair.subjectId) continue;
+    const task = tasks.find((item) => item.id === pair.subjectId);
+    if (!task) continue;
+    if (!task.dependencies.includes(depId)) {
+      task.dependencies.push(depId);
+    }
+  }
+
+  return tasks;
 }
 
 export async function generateTasks(transcript: string): Promise<{ tasks: Task[]; raw: unknown }> {
   const mode = process.env.LLM_MODE ?? "auto";
   const apiKey = process.env.OPENAI_API_KEY;
 
+  console.log("[LLM] generateTasks start", { mode, hasApiKey: Boolean(apiKey) });
   if (mode === "mock" || !apiKey) {
     return { tasks: normalizeTasks(generateMockTasks(transcript)), raw: { mode: "mock" } };
   }
@@ -110,6 +143,7 @@ Rules:
 - Output must be valid JSON with no extra text.`;
 
   try {
+    console.log("[LLM] Calling OpenAI", { model });
     const response = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -139,9 +173,12 @@ Rules:
     const tasks = Array.isArray(parsedJson)
       ? tasksArraySchema.parse(parsedJson)
       : outputSchema.parse(parsedJson).tasks;
-    return { tasks: normalizeTasks(tasks), raw: parsedJson };
+    const normalized = normalizeTasks(tasks);
+    console.log("[LLM] OpenAI response parsed", { tasks: normalized.length });
+    return { tasks: normalized, raw: parsedJson };
   } catch (error) {
     if (mode === "auto") {
+      console.log("[LLM] Falling back to mock", { error: String(error) });
       return {
         tasks: normalizeTasks(generateMockTasks(transcript)),
         raw: { mode: "fallback", error: String(error) },

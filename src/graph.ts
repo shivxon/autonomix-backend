@@ -20,6 +20,10 @@ export function sanitizeDependencies(tasks: Task[]): {
       dependencies: Array.from(uniqueDeps),
     };
   });
+  console.log("[GRAPH] dependencies sanitized", {
+    tasks: sanitized.length,
+    removedCount,
+  });
   return { tasks: sanitized, removedCount };
 }
 
@@ -64,16 +68,35 @@ export function findCycleNodes(tasks: Task[]): Set<string> {
     }
   }
 
+  console.log("[GRAPH] cycle detection complete", { cycleNodes: cycleNodes.size });
   return cycleNodes;
 }
 
 export function buildGraph(tasks: Task[], removedDependencies: number): GraphResult {
   const cycleNodes = findCycleNodes(tasks);
+  const blocked = new Set(cycleNodes);
+
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const task of tasks) {
+      if (blocked.has(task.id)) continue;
+      if (task.dependencies.some((dep) => blocked.has(dep))) {
+        blocked.add(task.id);
+        changed = true;
+      }
+    }
+  }
+
   const tasksWithStatus: TaskWithStatus[] = tasks.map((task) => ({
     ...task,
-    status: cycleNodes.has(task.id) ? "Blocked/Error" : "Ready",
+    status: blocked.has(task.id) ? "Blocked/Error" : "Ready",
   }));
 
+  console.log("[GRAPH] graph built", {
+    tasks: tasksWithStatus.length,
+    blocked: tasksWithStatus.filter((task) => task.status !== "Ready").length,
+  });
   return {
     tasks: tasksWithStatus,
     cycleTaskIds: Array.from(cycleNodes),
